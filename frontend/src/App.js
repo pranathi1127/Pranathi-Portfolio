@@ -1,128 +1,361 @@
-import React, { useState, useEffect } from 'react';
-import './index.css';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import CustomCursor from './components/CustomCursor';
+import { RoleScrambler, SectionHeading } from './components/KineticText';
+import { HeroNeoShapes, SectionNeoAccent } from './components/NeoShapes';
+import ProjectModal from './components/ProjectModal';
+import ProjectVisual from './components/ProjectVisual';
+import {
+  ACHIEVEMENTS,
+  CERTIFICATIONS,
+  EDUCATION_COURSES,
+  INTERNSHIPS,
+  MARQUEE_ITEMS,
+  NAV_LINKS,
+  PROFILE_CONTACT,
+  PROJECTS,
+  ROLES,
+  SKILL_CATEGORIES,
+  SWATCH_THEMES,
+} from './data/portfolioData';
+import {
+  useAmbientSpotlight,
+  useCountUp,
+  useMagnetic,
+  useScrollReveal,
+  useScrollSpy,
+  useTiltCard,
+} from './hooks/useInteractions';
 
-const ROLES = [
-  'Full Stack Web Developer',
-  'Data Science & ML Enthusiast',
-  'CSE (Data Science) Student',
-  'Python & MERN Developer'
-];
+const SECTION_IDS = NAV_LINKS.map((link) => link.id);
+const FILTER_CATEGORIES = ['All', 'Web Development', 'Machine Learning', 'AI & Next-Gen'];
+const THEME_STORAGE_KEY = 'pranathi-portfolio-theme';
+
+function loadSavedSwatch() {
+  try {
+    const savedId = window.localStorage.getItem(THEME_STORAGE_KEY);
+    return SWATCH_THEMES.find((swatch) => swatch.id === savedId) || SWATCH_THEMES[0];
+  } catch {
+    return SWATCH_THEMES[0];
+  }
+}
+
+function MagneticLink({ className, children, strength = 0.2, ...props }) {
+  const magnetic = useMagnetic(strength);
+  return (
+    <a className={`${className} magnetic-control`} {...magnetic} {...props}>
+      {children}
+    </a>
+  );
+}
+
+function MagneticButton({ className, children, strength = 0.2, type = 'button', ...props }) {
+  const magnetic = useMagnetic(strength);
+  return (
+    <button type={type} className={`${className} magnetic-control`} {...magnetic} {...props}>
+      {children}
+    </button>
+  );
+}
+
+function ProjectCard({ project, index, onInspect }) {
+  const tilt = useTiltCard({ maxTilt: 3.5 });
+
+  return (
+    <article
+      className="project-card tilt-card"
+      data-reveal="card"
+      style={{ '--reveal-index': index, '--card-header-bg': project.headerColor }}
+      {...tilt}
+    >
+      <div className="tilt-glare" aria-hidden="true"></div>
+
+      <div className="project-card-header">
+        <span className="project-badge">{project.badgeText}</span>
+        <span className="project-category-label">{project.category}</span>
+      </div>
+
+      <button
+        type="button"
+        className="project-visual-trigger"
+        onClick={() => onInspect(project)}
+        aria-label={`Preview ${project.shortTitle} details`}
+        data-cursor="Inspect"
+      >
+        <ProjectVisual type={project.visualType} />
+        <span className="project-visual-pill" aria-hidden="true">
+          <i className="fa-solid fa-expand"></i>
+          Quick View
+        </span>
+      </button>
+
+      <div className="project-card-body">
+        <h3 className="project-title">{project.title}</h3>
+        <p className="project-desc">{project.description}</p>
+
+        {project.impact && (
+          <div className="project-impact-box">
+            <i className="fa-solid fa-award" aria-hidden="true"></i>
+            <span>{project.impact}</span>
+          </div>
+        )}
+
+        {project.features && (
+          <ul className="project-feature-list">
+            {project.features.map((feat) => (
+              <li key={feat}>
+                <i className="fa-solid fa-square-check" aria-hidden="true"></i>
+                <span>{feat}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        <div className="project-tags-wrap">
+          {project.tags.map((tag) => (
+            <span key={tag} className="project-tech-tag">
+              {tag}
+            </span>
+          ))}
+        </div>
+      </div>
+
+      <div className="project-card-footer">
+        <a
+          href={project.demoLink}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="project-link-primary"
+          aria-label={`Open live demo for ${project.shortTitle}`}
+          data-cursor="Open ↗"
+        >
+          <span>Live Demo</span>
+          <i className="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i>
+        </a>
+
+        <div className="project-footer-secondary">
+          <button
+            type="button"
+            className="project-link-icon"
+            onClick={() => onInspect(project)}
+            aria-label={`Quick view details for ${project.shortTitle}`}
+            data-cursor="Inspect"
+          >
+            <i className="fa-solid fa-expand" aria-hidden="true"></i>
+          </button>
+          <a
+            href={project.codeLink}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="project-link-secondary"
+            aria-label={`View source code for ${project.shortTitle} on GitHub`}
+            data-cursor="Code"
+          >
+            <i className="fa-brands fa-github" aria-hidden="true"></i>
+            <span>Code</span>
+          </a>
+        </div>
+      </div>
+    </article>
+  );
+}
 
 function App() {
-  const [scrollProgress, setScrollProgress] = useState(0);
-  const [activeSection, setActiveSection] = useState('hero');
+  const appRef = useRef(null);
+  const toastTimerRef = useRef(null);
+  const copyTimerRef = useRef(null);
+  const nameInputRef = useRef(null);
+  const emailInputRef = useRef(null);
+  const messageInputRef = useRef(null);
+
+  const [activeSwatch, setActiveSwatch] = useState(loadSavedSwatch);
   const [activeFilter, setActiveFilter] = useState('All');
+  const [selectedProject, setSelectedProject] = useState(null);
   const [toastMessage, setToastMessage] = useState('');
+  const [copiedKey, setCopiedKey] = useState('');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  
-  // Image error handling to support profile.jpg, pranathi_passport_white_bg.png or fallback
+  const [marqueePaused, setMarqueePaused] = useState(false);
   const [imageIndex, setImageIndex] = useState(0);
-  const profileImages = [
-    `${process.env.PUBLIC_URL}/pranathi_profile.png`,
-    `${process.env.PUBLIC_URL}/profile.jpg`,
-    `${process.env.PUBLIC_URL}/profile.png`
-  ];
 
-  // Dynamic Typed Text
-  const [currentRoleIndex, setCurrentRoleIndex] = useState(0);
-  const [displayedText, setDisplayedText] = useState('');
-  const [isDeleting, setIsDeleting] = useState(false);
+  const profileImages = useMemo(
+    () => [
+      `${process.env.PUBLIC_URL}/pranathi_profile.png`,
+      `${process.env.PUBLIC_URL}/profile.jpg`,
+      `${process.env.PUBLIC_URL}/profile.png`,
+    ],
+    []
+  );
 
-  // Contact Form State
+  // Contact Form State & Validation
   const [formData, setFormData] = useState({ name: '', email: '', subject: '', message: '' });
+  const [fieldErrors, setFieldErrors] = useState({});
+  const [touchedFields, setTouchedFields] = useState({});
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Track Scroll Progress & Active Section (Projects right after Hero)
-  useEffect(() => {
-    const handleScroll = () => {
-      const scrollY = window.scrollY;
-      const totalHeight = document.documentElement.scrollHeight - window.innerHeight;
-      const progress = totalHeight > 0 ? (scrollY / totalHeight) * 100 : 0;
-      setScrollProgress(progress);
-
-      const sectionIds = ['hero', 'projects', 'education', 'skills', 'experience', 'achievements', 'contact'];
-      for (const sId of sectionIds) {
-        const el = document.getElementById(sId);
-        if (el) {
-          const rect = el.getBoundingClientRect();
-          if (rect.top <= window.innerHeight * 0.4 && rect.bottom >= window.innerHeight * 0.4) {
-            setActiveSection(sId);
-            break;
-          }
-        }
-      }
-    };
-
-    window.addEventListener('scroll', handleScroll);
-    return () => window.removeEventListener('scroll', handleScroll);
+  const supportsScrollTimeline = useMemo(() => {
+    if (typeof window === 'undefined' || !window.CSS || !window.CSS.supports) return false;
+    return window.CSS.supports('(animation-timeline: scroll()) and (animation-range: 0% 100%)');
   }, []);
 
-  // Dynamic Role Typing Effect
+  const { scrollProgress, activeSection, showBackToTop } = useScrollSpy(SECTION_IDS);
+  useAmbientSpotlight(appRef);
+  useScrollReveal([activeFilter]);
+  const photoTilt = useTiltCard({ maxTilt: 4.5 });
+  const cgpaDisplay = useCountUp(9.28, 2, 1000);
+  const projectCountDisplay = useCountUp(3, 0, 750);
+
+  const filteredProjects = useMemo(
+    () =>
+      activeFilter === 'All'
+        ? PROJECTS
+        : PROJECTS.filter((project) => project.category === activeFilter),
+    [activeFilter]
+  );
+
   useEffect(() => {
-    const currentRole = ROLES[currentRoleIndex];
-    let typingSpeed = isDeleting ? 30 : 75;
-
-    if (!isDeleting && displayedText === currentRole) {
-      typingSpeed = 2200;
-      const timer = setTimeout(() => setIsDeleting(true), typingSpeed);
-      return () => clearTimeout(timer);
-    } else if (isDeleting && displayedText === '') {
-      setIsDeleting(false);
-      setCurrentRoleIndex((prev) => (prev + 1) % ROLES.length);
-      typingSpeed = 200;
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, activeSwatch.id);
+    } catch {
+      // Ignore storage errors (e.g. private browsing restrictions)
     }
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) metaTheme.setAttribute('content', activeSwatch.block);
+  }, [activeSwatch]);
 
-    const timer = setTimeout(() => {
-      setDisplayedText((prev) =>
-        isDeleting
-          ? currentRole.substring(0, prev.length - 1)
-          : currentRole.substring(0, prev.length + 1)
-      );
-    }, typingSpeed);
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+      if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
-    return () => clearTimeout(timer);
-  }, [displayedText, isDeleting, currentRoleIndex]);
+  useEffect(() => {
+    if (!mobileMenuOpen) return undefined;
 
-  // Copy Email to Clipboard with Toast Notification
-  const copyEmailToClipboard = () => {
-    navigator.clipboard.writeText('yarnagulapranathi@gmail.com');
-    showToast('Email copied to clipboard: yarnagulapranathi@gmail.com');
-  };
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') setMobileMenuOpen(false);
+    };
+    const handleResize = () => {
+      if (window.innerWidth > 920) setMobileMenuOpen(false);
+    };
 
-  // Copy Phone to Clipboard
-  const copyPhoneToClipboard = () => {
-    navigator.clipboard.writeText('+918688498007');
-    showToast('Phone number copied to clipboard: +91 8688498007');
-  };
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('resize', handleResize);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('resize', handleResize);
+    };
+  }, [mobileMenuOpen]);
 
   const showToast = (msg) => {
     setToastMessage(msg);
-    setTimeout(() => {
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => {
       setToastMessage('');
     }, 3500);
   };
 
+  const copyText = async (value, key, message) => {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(value);
+      } else {
+        const helper = document.createElement('textarea');
+        helper.value = value;
+        helper.setAttribute('readonly', '');
+        helper.style.position = 'fixed';
+        helper.style.opacity = '0';
+        document.body.appendChild(helper);
+        helper.select();
+        document.execCommand('copy');
+        document.body.removeChild(helper);
+      }
+      setCopiedKey(key);
+      if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => setCopiedKey(''), 2200);
+      showToast(message);
+    } catch (err) {
+      showToast(`Copy manually: ${value}`);
+    }
+  };
+
+  const scrollToSection = (sectionId) => {
+    const el = document.getElementById(sectionId);
+    if (el) {
+      const reduced =
+        window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      el.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth' });
+    }
+  };
+
+  const validateField = (name, value) => {
+    const trimmed = value.trim();
+    if (name === 'name' && !trimmed) return 'Please enter your name.';
+    if (name === 'email') {
+      if (!trimmed) return 'Please enter your email address.';
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+        return 'Please enter a valid email address.';
+      }
+    }
+    if (name === 'message' && !trimmed) return 'Please write a short message before sending.';
+    return '';
+  };
+
+  const handleFieldChange = (name, value) => {
+    setFormData((prev) => ({ ...prev, [name]: value }));
+    if (fieldErrors[name]) {
+      const nextErr = validateField(name, value);
+      if (!nextErr) {
+        setFieldErrors((prev) => ({ ...prev, [name]: '' }));
+      }
+    }
+  };
+
+  const handleFieldBlur = (name) => {
+    setTouchedFields((prev) => ({ ...prev, [name]: true }));
+    if (formData[name].trim() || touchedFields[name]) {
+      setFieldErrors((prev) => ({ ...prev, [name]: validateField(name, formData[name]) }));
+    }
+  };
+
   const handleFormSubmit = async (e) => {
     e.preventDefault();
-    if (!formData.name.trim() || !formData.email.trim() || !formData.message.trim()) {
-      showToast('Please fill in all required fields.');
+
+    const errors = {
+      name: validateField('name', formData.name),
+      email: validateField('email', formData.email),
+      message: validateField('message', formData.message),
+    };
+    setFieldErrors(errors);
+    setTouchedFields({ name: true, email: true, message: true });
+
+    if (errors.name) {
+      nameInputRef.current?.focus();
+      showToast('Please fix the highlighted fields before sending.');
+      return;
+    }
+    if (errors.email) {
+      emailInputRef.current?.focus();
+      showToast('Please enter a valid email address.');
+      return;
+    }
+    if (errors.message) {
+      messageInputRef.current?.focus();
+      showToast('Please add a message before submitting.');
       return;
     }
 
     setIsSubmitting(true);
     try {
-      // Determine endpoint: on production uses /api/contact; locally falls back to local backend port 5001
       let endpoint = '/api/contact';
       let response;
-      
+
       try {
         response = await fetch(endpoint, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(formData),
         });
-      } catch (e) {
-        // If relative /api/contact fails in local dev, try local Express port 5001
+      } catch (networkErr) {
         if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
           endpoint = 'http://localhost:5001/api/contact';
           response = await fetch(endpoint, {
@@ -131,13 +364,15 @@ function App() {
             body: JSON.stringify(formData),
           });
         } else {
-          throw e;
+          throw networkErr;
         }
       }
 
-      // If response is HTML (CRA fallback), try localhost:5001
       const contentType = response.headers.get('content-type') || '';
-      if (!contentType.includes('application/json') && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
+      if (
+        !contentType.includes('application/json') &&
+        (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
+      ) {
         endpoint = 'http://localhost:5001/api/contact';
         response = await fetch(endpoint, {
           method: 'POST',
@@ -151,233 +386,59 @@ function App() {
       if (response.ok && data.success !== false) {
         showToast('Thank you! Your message has been sent directly to Pranathi.');
         setFormData({ name: '', email: '', subject: '', message: '' });
+        setFieldErrors({});
+        setTouchedFields({});
       } else {
         showToast(data.error || 'Failed to deliver message. Please email directly.');
       }
     } catch (err) {
-      console.error('Contact form submission error:', err);
-      showToast('Note: Make sure backend server is running, or email directly.');
+      showToast('Unable to reach mail server right now — please email directly.');
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const scrollToSection = (sectionId) => {
-    const el = document.getElementById(sectionId);
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth' });
-    }
-  };
-
-  // The 3 Projects with Deployed Links & GitHub Repositories
-  const allProjects = [
-    {
-      id: 1,
-      title: 'LearnLoop — Educational Web Platform',
-      category: 'Web Development',
-      badgeText: '24-HR HACKATHON PROJECT',
-      description: 'Full-stack gamified learning platform with interactive quizzes, learning streaks, and live leaderboards built in a 24-hour hackathon.',
-      impact: 'Earned official Certificate of Achievement for Hackathon project.',
-      tags: ['HTML', 'CSS', 'JavaScript', 'Node.js', 'Express.js', 'MongoDB'],
-      demoLink: 'https://pranathi1127.github.io/LearnLoop/',
-      codeLink: 'https://github.com/Charan-718/LearnLoop',
-      features: [
-        'Gamified quizzes with instant score calculations',
-        'Daily user streak counters to boost retention',
-        'Real-time leaderboards with MongoDB backend'
-      ]
-    },
-    {
-      id: 2,
-      title: 'Extinct Species Prediction System (ExtinctEra)',
-      category: 'Machine Learning',
-      badgeText: 'MACHINE LEARNING & FLASK',
-      description: 'Machine learning web application to predict extinct animal species and prehistoric habitats using classification models.',
-      impact: 'Integrated predictive ML models with interactive Flask web endpoints.',
-      tags: ['Python', 'Flask', 'Scikit-learn', 'Pandas', 'Bootstrap'],
-      demoLink: 'https://pranathi1127.github.io/Extinct-Species-ML/dino_landing_page.html',
-      codeLink: 'https://github.com/pranathi1127/Extinct-Species-ML',
-      features: [
-        'Predictive species classification using Scikit-learn',
-        'Prehistoric habitat correlation & visualization',
-        'Responsive Bootstrap UI with Flask REST API'
-      ]
-    },
-    {
-      id: 3,
-      title: 'Study Desk — Interactive AI Study Assistant',
-      category: 'AI & Next-Gen',
-      badgeText: 'GENAI & REACT + VITE',
-      description: 'AI study assistant converting notes into validated study packs with automated flashcards, quizzes, and spaced-repetition re-tests.',
-      impact: 'High-speed Groq API LLM inference with React + TypeScript UI.',
-      tags: ['React', 'TypeScript', 'Vite', 'Groq API', 'Express.js'],
-      demoLink: 'https://flam-assignment-e9d9.onrender.com/',
-      codeLink: 'https://github.com/pranathi1127/Study-Desk',
-      features: [
-        'Automated note-to-flashcard generation via Groq LLM',
-        'Interactive quiz generator with accuracy tracking',
-        'Spaced-repetition missed-answer re-test engine'
-      ]
-    }
-  ];
-
-  const filteredProjects = activeFilter === 'All'
-    ? allProjects
-    : allProjects.filter((p) => p.category === activeFilter);
-
-  // Technical Skills from LaTeX Resume
-  const skillCategories = [
-    {
-      category: 'Programming & Languages',
-      icon: 'fa-solid fa-terminal',
-      skills: ['Python', 'JavaScript (ES6+)', 'TypeScript', 'HTML5 & CSS3']
-    },
-    {
-      category: 'Machine Learning & Data Science',
-      icon: 'fa-solid fa-brain',
-      skills: ['Scikit-learn', 'NumPy', 'Pandas', 'Matplotlib', 'Data Analysis']
-    },
-    {
-      category: 'Web Development & Frameworks',
-      icon: 'fa-solid fa-code',
-      skills: ['MERN Stack', 'React', 'Node.js', 'Express.js', 'Flask', 'Bootstrap', 'Vite']
-    },
-    {
-      category: 'Databases & Storage',
-      icon: 'fa-solid fa-database',
-      skills: ['SQL', 'MongoDB', 'Database Schema Design']
-    },
-    {
-      category: 'Tools & Platforms',
-      icon: 'fa-solid fa-screwdriver-wrench',
-      skills: ['Git', 'GitHub', 'VS Code', 'Groq API']
-    },
-    {
-      category: 'Computer Science Fundamentals',
-      icon: 'fa-solid fa-network-wired',
-      skills: ['Data Structures & Algorithms', 'Cloud Basics', 'DBMS', 'Object-Oriented Programming (OOP)', 'Operating Systems (OS)']
-    }
-  ];
-
-  // Internships from LaTeX Resume
-  const internships = [
-    {
-      id: 1,
-      period: 'July 2025 — Sep 2025',
-      role: 'Python Full Stack Development Intern',
-      organization: 'AICTE Virtual Internship',
-      type: 'Virtual Internship',
-      highlights: [
-        'Completed comprehensive industry training in Python Full Stack Development, covering both frontend architectures and backend design.',
-        'Developed end-to-end web applications implementing Python, HTML, CSS, and JavaScript.'
-      ]
-    },
-    {
-      id: 2,
-      period: 'Virtual Job Simulation',
-      role: 'Data Analytics Intern',
-      organization: 'Deloitte | via Forage',
-      type: 'Job Simulation',
-      highlights: [
-        'Analyzed complex datasets to derive strategic, data-driven insights using core data analytics techniques.',
-        'Simulated corporate consulting workflows and applied forensic data analysis concepts to evaluate operational scenarios.'
-      ]
-    },
-    {
-      id: 3,
-      period: 'Jun 2026 — Jul 2026',
-      role: 'Full Stack Development Intern',
-      organization: 'Thiranex Skill Development & Future Tech',
-      type: 'Internship',
-      highlights: [
-        'Completed Full Stack Development internship focused on engineering responsive and user-friendly web applications.',
-        'Worked hands-on with HTML, CSS, JavaScript, and modern backend integration concepts.'
-      ]
-    }
-  ];
-
-  // Certifications from LaTeX Resume
-  const certifications = [
-    {
-      title: 'Python Full Stack Development',
-      issuer: 'AICTE Virtual Internship',
-      icon: 'fa-solid fa-certificate',
-      desc: 'Completed training covering full-stack web concepts with Python, backend development, and responsive frontend UI.'
-    },
-    {
-      title: 'The Joy of Computing using Python',
-      issuer: 'NPTEL',
-      icon: 'fa-solid fa-award',
-      desc: 'Rigorous national certification program focusing on core Python algorithms, problem solving, and computational thinking.'
-    },
-    {
-      title: 'LearnLoop Hackathon Project Certificate',
-      issuer: 'Hackathon Award',
-      icon: 'fa-solid fa-trophy',
-      desc: 'Recognized for engineering the LearnLoop full-stack educational web platform with streaks and leaderboards in a 24-hr hackathon.'
-    },
-    {
-      title: 'Generative AI Essentials',
-      issuer: 'TCS iON Career Edge',
-      icon: 'fa-solid fa-brain',
-      desc: 'Focused credential covering foundational Generative AI principles, LLMs, and real-world AI applications.'
-    }
-  ];
-
-  // Achievements from LaTeX Resume
-  const achievements = [
-    {
-      title: 'Flipkart GRiD 8.0 Qualifier',
-      tag: 'Competition Milestone',
-      icon: 'fa-solid fa-bolt',
-      desc: 'Qualified Round 2 in Flipkart GRiD 8.0, one of India’s premier national engineering and technology flagship competitions.'
-    },
-    {
-      title: 'Selected for Infosys Springboard',
-      tag: 'Selection Honor',
-      icon: 'fa-solid fa-star',
-      desc: 'Selected for the prestigious Infosys Springboard Virtual Internship Program for technical proficiency and potential.'
-    },
-    {
-      title: 'Outstanding Academic Record (9.28 CGPA)',
-      tag: 'Academic Excellence',
-      icon: 'fa-solid fa-graduation-cap',
-      desc: 'Maintained a strong 9.28 / 10 CGPA in B.Tech Computer Science and Engineering (Data Science) at Raghu Engineering College.'
-    },
-    {
-      title: 'LeetCode Problem Solver',
-      tag: 'DSA & Algorithms',
-      icon: 'fa-solid fa-code',
-      desc: 'Consistently practicing algorithms and data structures on LeetCode (@pranathii_1127) across Python & problem solving.'
-    }
-  ];
-
-  // Navigation Links (Projects placed right after Home!)
-  const navLinks = [
-    { id: 'hero', label: 'Home' },
-    { id: 'projects', label: 'Projects' },
-    { id: 'education', label: 'Education' },
-    { id: 'skills', label: 'Skills' },
-    { id: 'experience', label: 'Internships' },
-    { id: 'achievements', label: 'Achievements' },
-    { id: 'contact', label: 'Contact' }
-  ];
+  const ringRadius = 22;
+  const ringCircumference = 2 * Math.PI * ringRadius;
+  const ringDashOffset = ringCircumference * (1 - scrollProgress / 100);
 
   return (
-    <div className="portfolio-app">
-      {/* Scroll Progress Bar at Top */}
-      <div className="scroll-progress-bar" style={{ width: `${scrollProgress}%` }}></div>
+    <div
+      ref={appRef}
+      className="portfolio-app"
+      data-theme={activeSwatch.id}
+    >
+      {/* Ambient cursor-tracking grid spotlight */}
+      <div className="ambient-spotlight-layer" aria-hidden="true"></div>
+      <div className="ambient-dot-reveal" aria-hidden="true"></div>
 
-      {/* Clean Navbar */}
+      {/* Desktop custom cursor (borderless lavender lens + small violet dot + violet text tint) */}
+      <CustomCursor />
+
+      {/* Skip Link */}
+      <a href="#hero-heading" className="skip-link visually-hidden">
+        Skip to main content
+      </a>
+
+      {/* Scroll Progress Bar */}
+      <div
+        className={`scroll-progress-bar ${supportsScrollTimeline ? 'sda-progress' : ''}`}
+        style={supportsScrollTimeline ? undefined : { transform: `scaleX(${scrollProgress / 100})` }}
+        aria-hidden="true"
+      ></div>
+
+      {/* Sticky Header Navbar */}
       <header className="header-nav">
         <div className="container">
           <div className="nav-container">
             <button
+              type="button"
               onClick={() => scrollToSection('hero')}
               className="logo-brand"
-              aria-label="Poorna Pranathi Yarnagula Portfolio"
+              aria-label="Poorna Pranathi Yarnagula — Back to top"
+              data-cursor="Top"
             >
-              <div className="logo-badge" title="Poorna Pranathi — Software Engineer">
+              <div className="logo-badge">
                 <svg
                   className="logo-woman-icon"
                   viewBox="0 0 122.88 119.08"
@@ -392,20 +453,26 @@ function App() {
                   />
                 </svg>
               </div>
-              <div className="logo-text">
+              <span className="logo-text">
                 Pranathi<span className="logo-dot">.</span>
-              </div>
+              </span>
             </button>
 
-            <nav className={`nav-menu ${mobileMenuOpen ? 'mobile-open' : ''}`}>
-              {navLinks.map((item) => (
+            <nav
+              id="primary-nav"
+              aria-label="Primary"
+              className={`nav-menu ${mobileMenuOpen ? 'mobile-open' : ''}`}
+            >
+              {NAV_LINKS.map((item) => (
                 <button
                   key={item.id}
+                  type="button"
                   onClick={() => {
                     scrollToSection(item.id);
                     setMobileMenuOpen(false);
                   }}
                   className={`nav-item-link ${activeSection === item.id ? 'active' : ''}`}
+                  aria-current={activeSection === item.id ? 'location' : undefined}
                 >
                   {item.label}
                 </button>
@@ -413,299 +480,447 @@ function App() {
             </nav>
 
             <div className="nav-actions">
-              <a
-                href="https://github.com/pranathi1127"
+              <MagneticLink
+                href={PROFILE_CONTACT.github}
                 target="_blank"
-                rel="noreferrer"
+                rel="noopener noreferrer"
                 className="btn-outline-sm"
-                title="GitHub Profile"
+                aria-label="GitHub profile (pranathi1127)"
+                data-cursor="GitHub ↗"
               >
-                <i className="fa-brands fa-github"></i>
+                <i className="fa-brands fa-github" aria-hidden="true"></i>
                 <span className="hide-on-mobile">GitHub</span>
-              </a>
+              </MagneticLink>
 
               <button
+                type="button"
                 className="mobile-toggle-btn"
-                onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-                aria-label="Toggle Navigation Menu"
+                onClick={() => setMobileMenuOpen((open) => !open)}
+                aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+                aria-expanded={mobileMenuOpen}
+                aria-controls="primary-nav"
               >
-                <i className={mobileMenuOpen ? 'fa-solid fa-xmark' : 'fa-solid fa-bars'}></i>
+                <i
+                  className={mobileMenuOpen ? 'fa-solid fa-xmark' : 'fa-solid fa-bars'}
+                  aria-hidden="true"
+                ></i>
               </button>
             </div>
           </div>
         </div>
       </header>
 
-      {/* MAIN CONTENT */}
       <main className="main-content">
-        {/* ==========================================================================
-            1. HERO SECTION (Poorna Pranathi Yarnagula Profile)
-            ========================================================================== */}
-        <section id="hero" className="section-hero">
-          <div className="container">
-            <div className="hero-grid">
-              {/* Left Column: Bio & Value Proposition */}
-              <div className="hero-content">
-                <div className="status-pill">
-                  <span className="status-dot"></span>
-                  <span className="status-text">Open to Tech Internships & Software Engineering Roles</span>
-                </div>
+        {/* ==================================================================
+            1. HERO SECTION — COLOR-BLOCKED NEO-BRUTALIST SHOWCASE
+            ================================================================== */}
+        <section id="hero" className="section-hero" data-cursor-zone="lens">
+          {/* Corner Color Blocks (inspired by Image 1) */}
+          <div className="hero-block-tr" aria-hidden="true"></div>
+          <div className="hero-block-bl" aria-hidden="true"></div>
 
-                <h1 className="hero-title">
-                  Poorna Pranathi <span className="hero-name-highlight">Yarnagula</span>
+          {/* Vector Shapes & Design-Tool Stickers */}
+          <HeroNeoShapes />
+
+          <div className="container hero-container">
+            {/* Top Utility Row: Status Pill + Interactive 6-Dot Swatch Palette */}
+            <div className="hero-top-bar hero-enter hero-enter-1">
+              <div className="status-pill">
+                <span className="status-bell" aria-hidden="true">
+                  <i className="fa-solid fa-bolt"></i>
+                </span>
+                <span className="status-text">
+                  Open to Tech Internships &amp; Software Engineering Roles
+                </span>
+              </div>
+
+              <div className="swatch-bar" role="group" aria-label="Accent color theme">
+                {SWATCH_THEMES.map((swatch) => (
+                  <button
+                    key={swatch.id}
+                    type="button"
+                    className={`swatch-dot ${activeSwatch.id === swatch.id ? 'is-active' : ''}`}
+                    style={{ backgroundColor: swatch.block }}
+                    onClick={() => {
+                      setActiveSwatch(swatch);
+                      showToast(`Accent switched to ${swatch.label}`);
+                    }}
+                    aria-label={`Set hero accent color to ${swatch.label}`}
+                    aria-pressed={activeSwatch.id === swatch.id}
+                    data-cursor="Color"
+                  />
+                ))}
+              </div>
+            </div>
+
+            <div className="hero-grid">
+              {/* Left Column: Editorial Intro & CTAs */}
+              <div className="hero-content">
+                <h1 id="hero-heading" tabIndex={-1} className="hero-title">
+                  <span className="hero-line-clip">
+                    <span className="hero-line-inner hero-enter-line-1">Poorna Pranathi</span>
+                  </span>{' '}
+                  <span className="hero-line-clip">
+                    <span className="hero-name-highlight hero-line-inner hero-enter-line-2">
+                      Yarnagula
+                    </span>
+                  </span>
                 </h1>
 
-                <div className="hero-typed-role">
-                  <span className="role-prefix">I am a</span>
-                  <span className="role-text">{displayedText}</span>
-                  <span className="role-cursor">|</span>
+                <div className="hero-enter hero-enter-2">
+                  <RoleScrambler roles={ROLES} />
                 </div>
 
-                <p className="hero-summary">
-                  Computer Science & Engineering (Data Science) undergraduate at <strong>Raghu Engineering College</strong> with a <strong>9.28 CGPA</strong>. 
-                  Passionate about engineering full-stack web applications with Python & MERN, developing predictive Machine Learning systems, and solving algorithmic problems.
+                <p className="hero-summary hero-enter hero-enter-3">
+                  Computer Science &amp; Engineering (Data Science) undergraduate at{' '}
+                  <strong>Raghu Engineering College</strong> with a <strong>9.28 CGPA</strong>.
+                  Passionate about engineering full-stack web applications with Python &amp; MERN,
+                  developing predictive Machine Learning systems, and solving algorithmic problems.
                 </p>
 
-                {/* Key Impact Metrics Strip */}
-                <div className="hero-metrics-strip">
-                  <div className="metric-item">
-                    <span className="metric-value">9.28</span>
+                {/* Boxed Counter Metrics Strip (inspired by Image 2 counter tiles) */}
+                <div className="hero-metrics-strip hero-enter hero-enter-4">
+                  <div className="metric-tile tile-yellow">
+                    <span className="metric-value tabular-nums" aria-label="9.28">
+                      {cgpaDisplay}
+                    </span>
                     <span className="metric-label">CGPA / 10</span>
                   </div>
-                  <div className="metric-divider"></div>
-                  <div className="metric-item">
-                    <span className="metric-value">3+</span>
+                  <div className="metric-tile tile-teal">
+                    <span className="metric-value tabular-nums" aria-label="3+">
+                      {projectCountDisplay}+
+                    </span>
                     <span className="metric-label">Core Projects</span>
                   </div>
-                  <div className="metric-divider"></div>
-                  <div className="metric-item">
-                    <span className="metric-value">Round 2</span>
+                  <div className="metric-tile tile-violet">
+                    <span className="metric-value">Rd 2</span>
                     <span className="metric-label">Flipkart GRiD 8.0</span>
                   </div>
-                  <div className="metric-divider"></div>
-                  <div className="metric-item">
+                  <div className="metric-tile tile-coral">
                     <span className="metric-value">Infosys</span>
-                    <span className="metric-label">Springboard Selected</span>
+                    <span className="metric-label">Springboard</span>
                   </div>
                 </div>
 
                 {/* Hero CTAs */}
-                <div className="hero-actions">
-                  <button onClick={() => scrollToSection('projects')} className="btn-primary">
-                    <span>View Projects</span>
-                    <i className="fa-solid fa-arrow-right"></i>
-                  </button>
-
-                  <a
-                    href="https://leetcode.com/u/pranathii_1127/"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="btn-secondary"
+                <div className="hero-actions hero-enter hero-enter-5">
+                  <MagneticButton
+                    onClick={() => scrollToSection('projects')}
+                    className="btn-primary shimmer-btn"
+                    data-cursor="Explore"
                   >
-                    <i className="fa-solid fa-code"></i>
-                    <span>LeetCode Profile</span>
-                  </a>
+                    <span>View Projects</span>
+                    <i className="fa-solid fa-arrow-right btn-icon-nudge" aria-hidden="true"></i>
+                  </MagneticButton>
 
-                  <button onClick={copyEmailToClipboard} className="btn-outline" title="Copy Email">
-                    <i className="fa-regular fa-copy"></i>
-                    <span>Copy Email</span>
-                  </button>
+                  <MagneticLink
+                    href={PROFILE_CONTACT.leetcode}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn-secondary shimmer-btn"
+                    data-cursor="Open ↗"
+                  >
+                    <i className="fa-solid fa-code" aria-hidden="true"></i>
+                    <span>LeetCode Profile</span>
+                  </MagneticLink>
+
+                  <MagneticButton
+                    onClick={() =>
+                      copyText(
+                        PROFILE_CONTACT.email,
+                        'hero-email',
+                        `Email copied to clipboard: ${PROFILE_CONTACT.email}`
+                      )
+                    }
+                    className={`btn-outline ${copiedKey === 'hero-email' ? 'is-copied' : ''}`}
+                    data-cursor={copiedKey === 'hero-email' ? 'Copied!' : 'Copy'}
+                  >
+                    <i
+                      className={
+                        copiedKey === 'hero-email'
+                          ? 'fa-solid fa-check'
+                          : 'fa-regular fa-copy'
+                      }
+                      aria-hidden="true"
+                    ></i>
+                    <span>{copiedKey === 'hero-email' ? 'Copied!' : 'Copy Email'}</span>
+                  </MagneticButton>
                 </div>
 
-                {/* Direct Social & Technical Links */}
-                <div className="hero-social-links">
+                {/* Neo-Brutalist Colorful Rounded-Square Icon Bar (inspired by Image 1) */}
+                <div className="hero-social-links hero-enter hero-enter-6">
                   <span className="social-label">Connect:</span>
-                  <a href="https://github.com/pranathi1127" target="_blank" rel="noreferrer" className="social-link" title="GitHub (pranathi1127)">
-                    <i className="fa-brands fa-github"></i>
-                  </a>
-                  <a href="https://www.linkedin.com/in/pranathiyarnagula" target="_blank" rel="noreferrer" className="social-link" title="LinkedIn (pranathiyarnagula)">
-                    <i className="fa-brands fa-linkedin-in"></i>
-                  </a>
-                  <a href="https://leetcode.com/u/pranathii_1127/" target="_blank" rel="noreferrer" className="social-link" title="LeetCode (pranathii_1127)">
-                    <i className="fa-solid fa-terminal"></i>
-                  </a>
-                  <a href="mailto:yarnagulapranathi@gmail.com" className="social-link" title="Email (yarnagulapranathi@gmail.com)">
-                    <i className="fa-regular fa-envelope"></i>
-                  </a>
+                  <MagneticLink
+                    href={PROFILE_CONTACT.github}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="social-link sq-yellow"
+                    aria-label="GitHub (pranathi1127)"
+                    strength={0.28}
+                    data-cursor="GitHub"
+                  >
+                    <i className="fa-brands fa-github" aria-hidden="true"></i>
+                  </MagneticLink>
+                  <MagneticLink
+                    href={PROFILE_CONTACT.linkedin}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="social-link sq-sky"
+                    aria-label="LinkedIn (pranathiyarnagula)"
+                    strength={0.28}
+                    data-cursor="LinkedIn"
+                  >
+                    <i className="fa-brands fa-linkedin-in" aria-hidden="true"></i>
+                  </MagneticLink>
+                  <MagneticLink
+                    href={PROFILE_CONTACT.leetcode}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="social-link sq-violet"
+                    aria-label="LeetCode (pranathii_1127)"
+                    strength={0.28}
+                    data-cursor="LeetCode"
+                  >
+                    <i className="fa-solid fa-terminal" aria-hidden="true"></i>
+                  </MagneticLink>
+                  <MagneticLink
+                    href={`mailto:${PROFILE_CONTACT.email}`}
+                    className="social-link sq-coral"
+                    aria-label={`Email ${PROFILE_CONTACT.email}`}
+                    strength={0.28}
+                    data-cursor="Email"
+                  >
+                    <i className="fa-regular fa-envelope" aria-hidden="true"></i>
+                  </MagneticLink>
                 </div>
               </div>
 
-              {/* Right Column: Hero Photo Container */}
-              <div className="hero-media">
-                <div className="photo-frame-container">
-                  <div className="photo-card">
-                    {/* Portrait Image with Dynamic Fallback */}
+              {/* Right Column: Bounding-Box Vector Frame Portrait + Tilted Sticker Stack */}
+              <div className="hero-media hero-enter hero-enter-3">
+                {/* Stacked tilted domain cards (inspired by Image 1's Primary/Secondary/Accent stack) */}
+                <div className="hero-chip-stack" aria-hidden="true">
+                  <span className="stack-chip chip-coral">
+                    <i className="fa-solid fa-layer-group"></i> Full Stack
+                  </span>
+                  <span className="stack-chip chip-violet">
+                    <i className="fa-solid fa-brain"></i> ML &amp; Data
+                  </span>
+                  <span className="stack-chip chip-teal">
+                    <i className="fa-solid fa-wand-magic-sparkles"></i> GenAI
+                  </span>
+                </div>
+
+                <div className="photo-frame-container tilt-card" {...photoTilt}>
+                  {/* Vector Selection Handles (inspired by Image 2!) */}
+                  <span className="bbox-handle bh-tl" aria-hidden="true"></span>
+                  <span className="bbox-handle bh-tr" aria-hidden="true"></span>
+                  <span className="bbox-handle bh-bl" aria-hidden="true"></span>
+                  <span className="bbox-handle bh-br" aria-hidden="true"></span>
+
+                  {/* Playful Pointer Sticker */}
+                  <svg className="portrait-pointer-sticker" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+                    <path
+                      d="M7 5 L29 17 L18 20 L14 31 Z"
+                      fill="#FFFFFF"
+                      stroke="#1A1A1A"
+                      strokeWidth="3"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+
+                  <div className="photo-card" data-cursor-zone="normal">
                     {imageIndex < profileImages.length ? (
                       <img
                         src={profileImages[imageIndex]}
-                        alt="Poorna Pranathi Yarnagula"
+                        alt="Portrait of Poorna Pranathi Yarnagula smiling in a dark blazer"
+                        width="1087"
+                        height="1446"
+                        fetchPriority="high"
+                        decoding="async"
                         className="hero-profile-image"
                         onError={() => setImageIndex((prev) => prev + 1)}
                       />
                     ) : (
                       <div className="photo-placeholder-fallback">
                         <div className="placeholder-avatar">
-                          <i className="fa-solid fa-user-graduate"></i>
+                          <i className="fa-solid fa-user-graduate" aria-hidden="true"></i>
                         </div>
                         <p className="placeholder-text">Poorna Pranathi Yarnagula</p>
-                        <span className="placeholder-subtext">CSE (Data Science) • 9.28 CGPA</span>
+                        <span className="placeholder-subtext">
+                          CSE (Data Science) • 9.28 CGPA
+                        </span>
                       </div>
                     )}
 
-                    {/* Overlay Info Card */}
-                    <div className="photo-badge-overlay">
-                      <div className="photo-badge-dot"></div>
-                      <div>
-                        <div className="photo-badge-title">Poorna Pranathi Yarnagula</div>
-                        <div className="photo-badge-subtitle">B.Tech CSE (Data Science) • Raghu Engg College</div>
-                      </div>
+                    {/* Floating Top Badge */}
+                    <div className="floating-exp-tag">
+                      <i className="fa-solid fa-star" aria-hidden="true"></i>
+                      <span>CGPA: 9.28 / 10</span>
                     </div>
 
-                    {/* Floating Exp Pill */}
-                    <div className="floating-exp-tag">
-                      <i className="fa-solid fa-award"></i>
-                      <span>CGPA: 9.28 / 10</span>
+                    {/* Sleek Bottom Caption Overlay */}
+                    <div className="photo-badge-overlay">
+                      <div className="photo-badge-dot" aria-hidden="true"></div>
+                      <div>
+                        <div className="photo-badge-title">Poorna Pranathi Yarnagula</div>
+                        <div className="photo-badge-subtitle">
+                          B.Tech CSE (Data Science) • Raghu Engg College
+                        </div>
+                      </div>
                     </div>
                   </div>
 
-                  {/* Clean Background Frame Accent */}
-                  <div className="photo-frame-backdrop"></div>
+                  {/* Layered Offset Neo-Brutalist Backing */}
+                  <div className="photo-frame-backdrop" aria-hidden="true"></div>
+                  <div className="photo-frame-backdrop-2" aria-hidden="true"></div>
                 </div>
               </div>
             </div>
           </div>
         </section>
 
-        {/* ==========================================================================
-            2. FEATURED PROJECTS SECTION (RIGHT UNDER HERO)
-            ========================================================================== */}
-        <section id="projects" className="section-block section-alt">
-          <div className="container">
-            <div className="section-header">
-              <span className="section-eyebrow">Featured Work</span>
-              <h2 className="section-title">Core Engineered Projects</h2>
-              <p className="section-desc">
-                Production-ready web applications, machine learning systems, and generative AI tools with live deployments.
-              </p>
+        {/* ==================================================================
+            KINETIC YELLOW POLKA-DOT MARQUEE RIBBON
+            ================================================================== */}
+        <div
+          className={`marquee-ribbon ${marqueePaused ? 'is-paused' : ''}`}
+          aria-label="Core technologies and highlights"
+        >
+          <div className="marquee-viewport">
+            <div className="marquee-track">
+              {[0, 1].map((dup) => (
+                <ul
+                  key={dup}
+                  className="marquee-list"
+                  aria-hidden={dup === 1 ? 'true' : undefined}
+                >
+                  {MARQUEE_ITEMS.map((item, i) => (
+                    <li key={`${dup}-${item}`} className="marquee-item">
+                      <span
+                        className={`marquee-shape ms-${i % 3}`}
+                        aria-hidden="true"
+                      ></span>
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ul>
+              ))}
             </div>
+          </div>
 
-            {/* Category Filter Tabs */}
-            <div className="filter-tab-bar">
-              {['All', 'Web Development', 'Machine Learning', 'AI & Next-Gen'].map((cat) => (
+          <button
+            type="button"
+            className="marquee-pause-btn"
+            onClick={() => setMarqueePaused((p) => !p)}
+            aria-label={marqueePaused ? 'Resume ticker animation' : 'Pause ticker animation'}
+            data-cursor={marqueePaused ? 'Play' : 'Pause'}
+          >
+            <i
+              className={marqueePaused ? 'fa-solid fa-play' : 'fa-solid fa-pause'}
+              aria-hidden="true"
+            ></i>
+          </button>
+        </div>
+
+        {/* ==================================================================
+            2. FEATURED PROJECTS — SOFT CORAL-BLUSH POLKA-DOT ZONE
+            ================================================================== */}
+        <section id="projects" className="section-block section-pink">
+          <SectionNeoAccent variant="projects" />
+          <div className="container">
+            <SectionHeading
+              eyebrow="Featured Work"
+              title="Core Engineered Projects"
+              description="Production-ready web applications, machine learning systems, and generative AI tools with live deployments."
+            />
+
+            {/* Segmented Bordered Tab Bar (inspired by Image 1's Tab 1 | Tab 2 | Tab 3) */}
+            <div className="filter-tab-bar" role="group" aria-label="Filter projects by category">
+              {FILTER_CATEGORIES.map((cat) => (
                 <button
                   key={cat}
+                  type="button"
+                  aria-pressed={activeFilter === cat}
                   className={`filter-tab-btn ${activeFilter === cat ? 'active' : ''}`}
                   onClick={() => setActiveFilter(cat)}
+                  data-cursor="Filter"
                 >
                   {cat}
                 </button>
               ))}
             </div>
 
-            {/* The 3 Featured Projects Grid */}
-            <div className="projects-grid">
-              {filteredProjects.map((proj) => (
-                <div key={proj.id} className="project-card">
-                  <div className="project-card-header">
-                    <span className="project-badge">{proj.badgeText}</span>
-                    <span className="project-category-label">{proj.category}</span>
-                  </div>
-
-                  <div className="project-card-body">
-                    <h3 className="project-title">{proj.title}</h3>
-                    <p className="project-desc">{proj.description}</p>
-
-                    {proj.impact && (
-                      <div className="project-impact-box">
-                        <i className="fa-solid fa-award"></i>
-                        <span>{proj.impact}</span>
-                      </div>
-                    )}
-
-                    {proj.features && (
-                      <ul className="project-feature-list">
-                        {proj.features.map((feat, fIdx) => (
-                          <li key={fIdx}>
-                            <i className="fa-solid fa-circle-dot"></i>
-                            <span>{feat}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-
-                    <div className="project-tags-wrap">
-                      {proj.tags.map((tag, tIdx) => (
-                        <span key={tIdx} className="project-tech-tag">{tag}</span>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="project-card-footer">
-                    <a
-                      href={proj.demoLink}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="project-link-primary"
-                    >
-                      <span>Live Demo</span>
-                      <i className="fa-solid fa-arrow-up-right-from-square"></i>
-                    </a>
-                    <a
-                      href={proj.codeLink}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="project-link-secondary"
-                    >
-                      <i className="fa-brands fa-github"></i>
-                      <span>Source Code</span>
-                    </a>
-                  </div>
-                </div>
+            <div
+              className={`projects-grid ${
+                filteredProjects.length === 1 ? 'is-single' : ''
+              }`}
+            >
+              {filteredProjects.map((proj, idx) => (
+                <ProjectCard
+                  key={proj.id}
+                  project={proj}
+                  index={idx}
+                  onInspect={setSelectedProject}
+                />
               ))}
             </div>
           </div>
         </section>
 
-        {/* ==========================================================================
-            3. EDUCATION SECTION (From LaTeX Resume)
-            ========================================================================== */}
-        <section id="education" className="section-block">
+        {/* ==================================================================
+            3. EDUCATION — CREAM CANVAS + DIPLOMA WINDOW CARD
+            ================================================================== */}
+        <section id="education" className="section-block section-cream">
+          <SectionNeoAccent variant="education" />
           <div className="container">
-            <div className="section-header">
-              <span className="section-eyebrow">Academic Background</span>
-              <h2 className="section-title">Education & Foundation</h2>
-              <p className="section-desc">
-                Strong theoretical knowledge and academic excellence in Computer Science and Data Science.
-              </p>
-            </div>
+            <SectionHeading
+              eyebrow="Academic Background"
+              title="Education & Foundation"
+              description="Strong theoretical knowledge and academic excellence in Computer Science and Data Science."
+            />
 
-            <div className="education-card-wrapper">
+            <div className="education-card-wrapper" data-reveal="card">
               <div className="education-main-card">
-                <div className="education-header">
-                  <div className="edu-icon-badge">
-                    <i className="fa-solid fa-graduation-cap"></i>
+                <div className="education-window-bar">
+                  <div className="win-dots" aria-hidden="true">
+                    <span className="wd wd-coral"></span>
+                    <span className="wd wd-white"></span>
+                    <span className="wd wd-teal"></span>
                   </div>
-                  <div className="edu-header-text">
-                    <h3 className="edu-degree">B.Tech in Computer Science and Engineering (Data Science)</h3>
-                    <div className="edu-college">Raghu Engineering College, Visakhapatnam</div>
-                  </div>
-                  <div className="edu-meta-badge">
-                    <span className="edu-period">2023 — 2027</span>
-                    <span className="edu-cgpa-pill">
-                      <i className="fa-solid fa-star"></i> CGPA: 9.28 / 10
-                    </span>
-                  </div>
+                  <span className="win-title">academic_record.edu</span>
+                  <span className="edu-period">2023 — 2027</span>
                 </div>
 
-                <div className="edu-details-body">
-                  <h4 className="edu-subheading">Core Academic & Technical Disciplines:</h4>
-                  <div className="edu-tags-grid">
-                    <span className="edu-tag"><i className="fa-solid fa-check"></i> Data Structures & Algorithms (DSA)</span>
-                    <span className="edu-tag"><i className="fa-solid fa-check"></i> Database Management Systems (DBMS)</span>
-                    <span className="edu-tag"><i className="fa-solid fa-check"></i> Object-Oriented Programming (OOP)</span>
-                    <span className="edu-tag"><i className="fa-solid fa-check"></i> Operating Systems (OS)</span>
-                    <span className="edu-tag"><i className="fa-solid fa-check"></i> Cloud Computing Basics</span>
-                    <span className="edu-tag"><i className="fa-solid fa-check"></i> Machine Learning & Data Science</span>
+                <div className="education-body-pad">
+                  <div className="education-header">
+                    <div className="edu-icon-badge" aria-hidden="true">
+                      <i className="fa-solid fa-graduation-cap"></i>
+                    </div>
+                    <div className="edu-header-text">
+                      <h3 className="edu-degree">
+                        B.Tech in Computer Science and Engineering (Data Science)
+                      </h3>
+                      <div className="edu-college">Raghu Engineering College, Visakhapatnam</div>
+                    </div>
+                    <div className="edu-cgpa-tile">
+                      <span className="edu-cgpa-num">9.28</span>
+                      <span className="edu-cgpa-sub">CGPA / 10</span>
+                    </div>
+                  </div>
+
+                  <div className="edu-details-body">
+                    <h4 className="edu-subheading">Core Academic &amp; Technical Disciplines:</h4>
+                    <div className="edu-tags-grid">
+                      {EDUCATION_COURSES.map((course, idx) => (
+                        <span
+                          key={course}
+                          className={`edu-tag ink-sweep-pill tag-tone-${idx % 4}`}
+                        >
+                          <i className="fa-solid fa-check" aria-hidden="true"></i>
+                          <span>{course}</span>
+                        </span>
+                      ))}
+                    </div>
                   </div>
                 </div>
               </div>
@@ -713,33 +928,40 @@ function App() {
           </div>
         </section>
 
-        {/* ==========================================================================
-            4. TECHNICAL SKILLS SECTION (From LaTeX Resume)
-            ========================================================================== */}
-        <section id="skills" className="section-block section-alt">
+        {/* ==================================================================
+            4. TECHNICAL SKILLS — SOFT MINT-TEAL MENU CARDS
+            ================================================================== */}
+        <section id="skills" className="section-block section-mint">
+          <SectionNeoAccent variant="skills" />
           <div className="container">
-            <div className="section-header">
-              <span className="section-eyebrow">Technical Competencies</span>
-              <h2 className="section-title">Skills & Technologies</h2>
-              <p className="section-desc">
-                Organized toolkit spanning core programming, data science, web development, and fundamentals.
-              </p>
-            </div>
+            <SectionHeading
+              eyebrow="Technical Competencies"
+              title="Skills & Technologies"
+              description="Organized toolkit spanning core programming, data science, web development, and fundamentals."
+            />
 
             <div className="skills-categorized-grid">
-              {skillCategories.map((group, gIdx) => (
-                <div key={gIdx} className="skill-category-card">
+              {SKILL_CATEGORIES.map((group, gIdx) => (
+                <div
+                  key={group.category}
+                  className="skill-category-card"
+                  data-reveal="card"
+                  style={{ '--reveal-index': gIdx, '--cat-bg': group.color }}
+                >
                   <div className="category-header">
-                    <div className="category-icon">
+                    <div className="category-icon" aria-hidden="true">
                       <i className={group.icon}></i>
                     </div>
                     <h3 className="category-title">{group.category}</h3>
+                    <span className="category-count" aria-label={`${group.skills.length} skills`}>
+                      {group.skills.length}
+                    </span>
                   </div>
 
                   <div className="skill-tags-list">
-                    {group.skills.map((skill, sIdx) => (
-                      <div key={sIdx} className="skill-pill-item">
-                        <i className="fa-solid fa-check"></i>
+                    {group.skills.map((skill) => (
+                      <div key={skill} className="skill-pill-item ink-sweep-pill">
+                        <i className="fa-solid fa-square-check" aria-hidden="true"></i>
                         <span>{skill}</span>
                       </div>
                     ))}
@@ -750,89 +972,125 @@ function App() {
           </div>
         </section>
 
-        {/* ==========================================================================
-            5. INTERNSHIPS & PROFESSIONAL EXPERIENCE (From LaTeX)
-            ========================================================================== */}
-        <section id="experience" className="section-block">
+        {/* ==================================================================
+            5. INTERNSHIPS — CREAM TIMELINE WITH COLOR MILESTONE NODES
+            ================================================================== */}
+        <section id="experience" className="section-block section-cream">
+          <SectionNeoAccent variant="experience" />
           <div className="container">
-            <div className="section-header">
-              <span className="section-eyebrow">Industry Experience</span>
-              <h2 className="section-title">Internships & Simulations</h2>
-              <p className="section-desc">
-                Applied development and corporate simulation experience across full-stack and analytics domains.
-              </p>
-            </div>
+            <SectionHeading
+              eyebrow="Industry Experience"
+              title="Internships & Simulations"
+              description="Applied development and corporate simulation experience across full-stack and analytics domains."
+            />
 
             <div className="timeline-container">
-              {internships.map((exp) => (
-                <div key={exp.id} className="timeline-card">
-                  <div className="timeline-meta">
-                    <span className="timeline-period">{exp.period}</span>
-                    <span className="timeline-type-badge">{exp.type}</span>
-                  </div>
+              <div className="timeline-spine" aria-hidden="true">
+                <div className="timeline-spine-fill"></div>
+              </div>
 
-                  <div className="timeline-content">
-                    <div className="timeline-header-row">
-                      <h3 className="timeline-role">{exp.role}</h3>
-                      <span className="timeline-company">{exp.organization}</span>
+              {INTERNSHIPS.map((exp, idx) => (
+                <div
+                  key={exp.id}
+                  className="timeline-row"
+                  data-reveal="card"
+                  style={{ '--reveal-index': idx, '--node-bg': exp.color }}
+                >
+                  <span className="timeline-node" aria-hidden="true"></span>
+                  <article className="timeline-card">
+                    <div className="timeline-meta">
+                      <span className="timeline-period">{exp.period}</span>
+                      <span className="timeline-type-badge">{exp.type}</span>
                     </div>
 
-                    <ul className="timeline-bullets">
-                      {exp.highlights.map((bullet, bIdx) => (
-                        <li key={bIdx} className="timeline-bullet-item">
-                          <i className="fa-solid fa-circle-check"></i>
-                          <span>{bullet}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
+                    <div className="timeline-content">
+                      <div className="timeline-header-row">
+                        <h3 className="timeline-role">{exp.role}</h3>
+                        <span className="timeline-company">{exp.organization}</span>
+                      </div>
+
+                      <ul className="timeline-bullets">
+                        {exp.highlights.map((bullet) => (
+                          <li key={bullet} className="timeline-bullet-item">
+                            <i className="fa-solid fa-circle-check" aria-hidden="true"></i>
+                            <span>{bullet}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  </article>
                 </div>
               ))}
             </div>
           </div>
         </section>
 
-        {/* ==========================================================================
-            6. ACHIEVEMENTS & CERTIFICATIONS (From LaTeX)
-            ========================================================================== */}
-        <section id="achievements" className="section-block section-alt">
+        {/* ==================================================================
+            6. ACHIEVEMENTS & CERTIFICATIONS — SUNNY BUTTER-YELLOW ZONE
+            ================================================================== */}
+        <section id="achievements" className="section-block section-butter">
+          <SectionNeoAccent variant="achievements" />
           <div className="container">
-            <div className="section-header">
-              <span className="section-eyebrow">Recognition & Credentials</span>
-              <h2 className="section-title">Achievements & Certifications</h2>
-              <p className="section-desc">
-                Key competitive milestones, academic recognition, and verified technical credentials.
-              </p>
-            </div>
+            <SectionHeading
+              eyebrow="Recognition & Credentials"
+              title="Achievements & Certifications"
+              description="Key competitive milestones, academic recognition, and verified technical credentials."
+            />
 
-            {/* Achievements Grid */}
-            <h3 className="sub-section-title">
-              <i className="fa-solid fa-trophy"></i> Key Achievements
+            <h3 className="sub-section-title" data-reveal="card">
+              <span className="sub-title-badge badge-coral" aria-hidden="true">
+                <i className="fa-solid fa-trophy"></i>
+              </span>
+              Key Achievements
             </h3>
             <div className="achievements-grid">
-              {achievements.map((ach, aIdx) => (
-                <div key={aIdx} className="achievement-card">
-                  <div className="achievement-icon-wrap">
+              {ACHIEVEMENTS.map((ach, aIdx) => (
+                <article
+                  key={ach.title}
+                  className="achievement-card"
+                  data-reveal="card"
+                  style={{ '--reveal-index': aIdx, '--tile-bg': ach.color }}
+                >
+                  <div className="achievement-icon-wrap" aria-hidden="true">
                     <i className={ach.icon}></i>
                   </div>
-                  <div>
+                  <div className="card-text-body">
                     <span className="achievement-tag">{ach.tag}</span>
                     <h4 className="achievement-title">{ach.title}</h4>
                     <p className="achievement-desc">{ach.desc}</p>
+                    {ach.link && (
+                      <a
+                        href={ach.link}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-proof-link"
+                        data-cursor="Open ↗"
+                      >
+                        <span>{ach.linkLabel}</span>
+                        <i className="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i>
+                      </a>
+                    )}
                   </div>
-                </div>
+                </article>
               ))}
             </div>
 
-            {/* Certifications Grid */}
-            <h3 className="sub-section-title" style={{ marginTop: '3rem' }}>
-              <i className="fa-solid fa-file-shield"></i> Verified Certifications
+            <h3 className="sub-section-title sub-section-spaced" data-reveal="card">
+              <span className="sub-title-badge badge-teal" aria-hidden="true">
+                <i className="fa-solid fa-file-shield"></i>
+              </span>
+              Verified Certifications
             </h3>
             <div className="certifications-grid">
-              {certifications.map((cert, cIdx) => (
-                <div key={cIdx} className="cert-card">
+              {CERTIFICATIONS.map((cert, cIdx) => (
+                <article
+                  key={cert.title}
+                  className="cert-card"
+                  data-reveal="card"
+                  style={{ '--reveal-index': cIdx, '--tile-bg': cert.color }}
+                >
                   <div className="cert-header">
-                    <div className="cert-icon">
+                    <div className="cert-icon" aria-hidden="true">
                       <i className={cert.icon}></i>
                     </div>
                     <div>
@@ -841,84 +1099,169 @@ function App() {
                     </div>
                   </div>
                   <p className="cert-desc">{cert.desc}</p>
-                </div>
+                  {cert.link && (
+                    <a
+                      href={cert.link}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-proof-link"
+                      data-cursor="Open ↗"
+                    >
+                      <span>{cert.linkLabel}</span>
+                      <i className="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i>
+                    </a>
+                  )}
+                </article>
               ))}
             </div>
           </div>
         </section>
 
-        {/* ==========================================================================
-            7. CONTACT SECTION (From LaTeX Resume Details)
-            ========================================================================== */}
-        <section id="contact" className="section-block">
-          <div className="container">
-            <div className="section-header">
-              <span className="section-eyebrow">Contact Pranathi</span>
-              <h2 className="section-title">Let's Connect & Collaborate</h2>
-              <p className="section-desc">
-                Feel free to reach out directly for internships, collaborative projects, or career opportunities.
-              </p>
-            </div>
+        {/* ==================================================================
+            7. CONTACT — COLOR-BLOCKED DIRECTORY & WINDOW FORM
+            ================================================================== */}
+        <section id="contact" className="section-block section-cream section-contact">
+          <div className="contact-block-br" aria-hidden="true"></div>
+          <div className="container contact-container">
+            <SectionHeading
+              eyebrow="Contact Pranathi"
+              title="Let's Connect & Collaborate"
+              description="Feel free to reach out directly for internships, collaborative projects, or career opportunities."
+            />
 
             <div className="contact-grid">
-              {/* Left Contact Info */}
-              <div className="contact-info-panel">
+              {/* Left Contact Directory */}
+              <div className="contact-info-panel" data-reveal="card">
                 <div className="contact-card">
-                  <div className="contact-card-icon">
+                  <div className="contact-card-icon sq-coral" aria-hidden="true">
                     <i className="fa-regular fa-envelope"></i>
                   </div>
                   <div>
                     <div className="contact-card-label">Email Address</div>
-                    <div className="contact-card-value">yarnagulapranathi@gmail.com</div>
-                    <button onClick={copyEmailToClipboard} className="btn-copy-inline">
-                      <i className="fa-regular fa-copy"></i>
-                      <span>Click to copy email</span>
+                    <a
+                      href={`mailto:${PROFILE_CONTACT.email}`}
+                      className="contact-card-value contact-value-link"
+                      data-cursor="Email"
+                    >
+                      {PROFILE_CONTACT.email}
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        copyText(
+                          PROFILE_CONTACT.email,
+                          'card-email',
+                          `Email copied to clipboard: ${PROFILE_CONTACT.email}`
+                        )
+                      }
+                      className={`btn-copy-inline ${
+                        copiedKey === 'card-email' ? 'is-copied' : ''
+                      }`}
+                      data-cursor={copiedKey === 'card-email' ? 'Copied!' : 'Copy'}
+                    >
+                      <i
+                        className={
+                          copiedKey === 'card-email'
+                            ? 'fa-solid fa-check'
+                            : 'fa-regular fa-copy'
+                        }
+                        aria-hidden="true"
+                      ></i>
+                      <span>
+                        {copiedKey === 'card-email' ? 'Copied!' : 'Click to copy email'}
+                      </span>
                     </button>
                   </div>
                 </div>
 
                 <div className="contact-card">
-                  <div className="contact-card-icon">
+                  <div className="contact-card-icon sq-teal" aria-hidden="true">
                     <i className="fa-solid fa-phone"></i>
                   </div>
                   <div>
                     <div className="contact-card-label">Contact Number</div>
-                    <div className="contact-card-value">+91 8688498007</div>
-                    <button onClick={copyPhoneToClipboard} className="btn-copy-inline">
-                      <i className="fa-regular fa-copy"></i>
-                      <span>Click to copy phone</span>
+                    <a
+                      href={`tel:${PROFILE_CONTACT.phoneHref}`}
+                      className="contact-card-value contact-value-link"
+                      data-cursor="Call"
+                    >
+                      {PROFILE_CONTACT.phoneDisplay}
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        copyText(
+                          PROFILE_CONTACT.phoneHref,
+                          'card-phone',
+                          `Phone number copied to clipboard: ${PROFILE_CONTACT.phoneDisplay}`
+                        )
+                      }
+                      className={`btn-copy-inline ${
+                        copiedKey === 'card-phone' ? 'is-copied' : ''
+                      }`}
+                      data-cursor={copiedKey === 'card-phone' ? 'Copied!' : 'Copy'}
+                    >
+                      <i
+                        className={
+                          copiedKey === 'card-phone'
+                            ? 'fa-solid fa-check'
+                            : 'fa-regular fa-copy'
+                        }
+                        aria-hidden="true"
+                      ></i>
+                      <span>
+                        {copiedKey === 'card-phone' ? 'Copied!' : 'Click to copy phone'}
+                      </span>
                     </button>
                   </div>
                 </div>
 
                 <div className="contact-card">
-                  <div className="contact-card-icon">
+                  <div className="contact-card-icon sq-yellow" aria-hidden="true">
                     <i className="fa-solid fa-location-dot"></i>
                   </div>
                   <div>
                     <div className="contact-card-label">Location</div>
-                    <div className="contact-card-value">Rajahmundry, Andhra Pradesh, 533105</div>
-                    <div className="contact-card-sub">India • Open to Relocation & Remote Roles</div>
+                    <div className="contact-card-value">{PROFILE_CONTACT.location}</div>
+                    <div className="contact-card-sub">{PROFILE_CONTACT.locationSub}</div>
                   </div>
                 </div>
 
                 <div className="contact-card">
-                  <div className="contact-card-icon">
+                  <div className="contact-card-icon sq-violet" aria-hidden="true">
                     <i className="fa-solid fa-globe"></i>
                   </div>
                   <div>
-                    <div className="contact-card-label">Profiles & Coding Platforms</div>
+                    <div className="contact-card-label">Profiles &amp; Coding Platforms</div>
                     <div className="social-pill-row">
-                      <a href="https://www.linkedin.com/in/pranathiyarnagula" target="_blank" rel="noreferrer" className="contact-social-pill">
-                        <i className="fa-brands fa-linkedin-in"></i>
+                      <a
+                        href={PROFILE_CONTACT.linkedin}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="contact-social-pill pill-sky"
+                        data-cursor="Open ↗"
+                      >
+                        <i className="fa-brands fa-linkedin-in" aria-hidden="true"></i>
                         <span>LinkedIn</span>
                       </a>
-                      <a href="https://github.com/pranathi1127" target="_blank" rel="noreferrer" className="contact-social-pill">
-                        <i className="fa-brands fa-github"></i>
+                      <a
+                        href={PROFILE_CONTACT.github}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="contact-social-pill pill-yellow"
+                        data-cursor="Open ↗"
+                      >
+                        <i className="fa-brands fa-github" aria-hidden="true"></i>
                         <span>GitHub</span>
                       </a>
-                      <a href="https://leetcode.com/u/pranathii_1127/" target="_blank" rel="noreferrer" className="contact-social-pill">
-                        <i className="fa-solid fa-terminal"></i>
+                      <a
+                        href={PROFILE_CONTACT.leetcode}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="contact-social-pill pill-coral"
+                        data-cursor="Open ↗"
+                      >
+                        <i className="fa-solid fa-terminal" aria-hidden="true"></i>
                         <span>LeetCode</span>
                       </a>
                     </div>
@@ -926,72 +1269,138 @@ function App() {
                 </div>
               </div>
 
-              {/* Right Contact Form */}
-              <div className="contact-form-panel">
-                <form onSubmit={handleFormSubmit} className="contact-form">
+              {/* Right Contact Form Window Card */}
+              <div className="contact-form-panel" data-reveal="card" style={{ '--reveal-index': 1 }}>
+                <div className="contact-window-bar">
+                  <div className="win-dots" aria-hidden="true">
+                    <span className="wd wd-coral"></span>
+                    <span className="wd wd-white"></span>
+                    <span className="wd wd-teal"></span>
+                  </div>
+                  <span className="win-title">send_message.form</span>
+                </div>
+
+                <form
+                  onSubmit={handleFormSubmit}
+                  className="contact-form"
+                  noValidate
+                  aria-label="Send a message to Pranathi"
+                >
                   <div className="form-row">
                     <div className="form-group">
-                      <label className="form-label" htmlFor="name">Your Name <span className="req">*</span></label>
+                      <label className="form-label" htmlFor="name">
+                        Your Name <span className="req" aria-hidden="true">*</span>
+                      </label>
                       <input
+                        ref={nameInputRef}
                         id="name"
+                        name="name"
                         type="text"
                         required
+                        autoComplete="name"
                         placeholder="e.g. Hiring Manager / Recruiter"
                         className="form-control"
+                        aria-invalid={fieldErrors.name ? 'true' : undefined}
+                        aria-describedby={fieldErrors.name ? 'name-error' : undefined}
                         value={formData.name}
-                        onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                        onChange={(e) => handleFieldChange('name', e.target.value)}
+                        onBlur={() => handleFieldBlur('name')}
                       />
+                      {fieldErrors.name && (
+                        <span id="name-error" className="field-error">
+                          <i className="fa-solid fa-circle-exclamation" aria-hidden="true"></i>
+                          {fieldErrors.name}
+                        </span>
+                      )}
                     </div>
 
                     <div className="form-group">
-                      <label className="form-label" htmlFor="email">Your Email <span className="req">*</span></label>
+                      <label className="form-label" htmlFor="email">
+                        Your Email <span className="req" aria-hidden="true">*</span>
+                      </label>
                       <input
+                        ref={emailInputRef}
                         id="email"
+                        name="email"
                         type="email"
                         required
+                        autoComplete="email"
+                        autoCorrect="off"
+                        autoCapitalize="none"
+                        spellCheck={false}
                         placeholder="e.g. recruiter@company.com"
                         className="form-control"
+                        aria-invalid={fieldErrors.email ? 'true' : undefined}
+                        aria-describedby={fieldErrors.email ? 'email-error' : undefined}
                         value={formData.email}
-                        onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                        onChange={(e) => handleFieldChange('email', e.target.value)}
+                        onBlur={() => handleFieldBlur('email')}
                       />
+                      {fieldErrors.email && (
+                        <span id="email-error" className="field-error">
+                          <i className="fa-solid fa-circle-exclamation" aria-hidden="true"></i>
+                          {fieldErrors.email}
+                        </span>
+                      )}
                     </div>
                   </div>
 
                   <div className="form-group">
-                    <label className="form-label" htmlFor="subject">Subject</label>
+                    <label className="form-label" htmlFor="subject">
+                      Subject
+                    </label>
                     <input
                       id="subject"
+                      name="subject"
                       type="text"
                       placeholder="e.g. Software Engineering Opportunity / Internship"
                       className="form-control"
                       value={formData.subject}
-                      onChange={(e) => setFormData({ ...formData, subject: e.target.value })}
+                      onChange={(e) => handleFieldChange('subject', e.target.value)}
                     />
                   </div>
 
                   <div className="form-group form-group-message">
-                    <label className="form-label" htmlFor="message">Message <span className="req">*</span></label>
+                    <label className="form-label" htmlFor="message">
+                      Message <span className="req" aria-hidden="true">*</span>
+                    </label>
                     <textarea
+                      ref={messageInputRef}
                       id="message"
+                      name="message"
                       required
-                      rows="4"
+                      rows={4}
                       placeholder="Hi Pranathi, we would like to discuss an opportunity regarding your background in Python & Full Stack development..."
                       className="form-control textarea"
+                      aria-invalid={fieldErrors.message ? 'true' : undefined}
+                      aria-describedby={fieldErrors.message ? 'message-error' : undefined}
                       value={formData.message}
-                      onChange={(e) => setFormData({ ...formData, message: e.target.value })}
+                      onChange={(e) => handleFieldChange('message', e.target.value)}
+                      onBlur={() => handleFieldBlur('message')}
                     ></textarea>
+                    {fieldErrors.message && (
+                      <span id="message-error" className="field-error">
+                        <i className="fa-solid fa-circle-exclamation" aria-hidden="true"></i>
+                        {fieldErrors.message}
+                      </span>
+                    )}
                   </div>
 
-                  <button type="submit" className="btn-primary btn-submit" disabled={isSubmitting}>
+                  <button
+                    type="submit"
+                    className="btn-primary btn-submit shimmer-btn"
+                    disabled={isSubmitting}
+                    data-cursor="Send"
+                  >
                     {isSubmitting ? (
                       <>
                         <span>Sending...</span>
-                        <i className="fa-solid fa-spinner fa-spin"></i>
+                        <i className="fa-solid fa-spinner fa-spin" aria-hidden="true"></i>
                       </>
                     ) : (
                       <>
                         <span>Send Message</span>
-                        <i className="fa-solid fa-paper-plane"></i>
+                        <i className="fa-solid fa-paper-plane btn-icon-nudge" aria-hidden="true"></i>
                       </>
                     )}
                   </button>
@@ -1002,28 +1411,31 @@ function App() {
         </section>
       </main>
 
-      {/* ==========================================================================
-          FOOTER
-          ========================================================================== */}
+      {/* ==================================================================
+          BOLD NEO-BRUTALIST INK FOOTER
+          ================================================================== */}
       <footer className="site-footer">
         <div className="container">
           <div className="footer-flex">
             <div className="footer-left">
-              <div className="footer-logo">Poorna Pranathi Yarnagula<span>.</span></div>
+              <div className="footer-logo">
+                Poorna Pranathi Yarnagula<span>.</span>
+              </div>
               <p className="footer-tagline">B.Tech CSE (Data Science) • Raghu Engineering College</p>
             </div>
 
-            <div className="footer-links">
-              {navLinks.map((item) => (
+            <nav aria-label="Footer" className="footer-links">
+              {NAV_LINKS.map((item) => (
                 <button
                   key={item.id}
+                  type="button"
                   onClick={() => scrollToSection(item.id)}
                   className="footer-nav-link"
                 >
                   {item.label}
                 </button>
               ))}
-            </div>
+            </nav>
 
             <div className="footer-copy">
               © {new Date().getFullYear()} Poorna Pranathi Yarnagula.
@@ -1032,13 +1444,53 @@ function App() {
         </div>
       </footer>
 
-      {/* Toast Notification */}
-      {toastMessage && (
-        <div className="toast-notification">
-          <i className="fa-solid fa-circle-check"></i>
-          <span>{toastMessage}</span>
-        </div>
-      )}
+      {/* Floating Sunny-Yellow Circular Back-to-Top Button (inspired by Image 2) */}
+      <MagneticButton
+        onClick={() => scrollToSection('hero')}
+        className={`back-to-top-btn ${showBackToTop ? 'is-visible' : ''}`}
+        aria-label="Scroll back to top"
+        strength={0.25}
+        data-cursor="Top ↑"
+      >
+        <svg className="btt-ring" viewBox="0 0 52 52" aria-hidden="true">
+          <circle
+            className="btt-ring-track"
+            cx="26"
+            cy="26"
+            r={ringRadius}
+            fill="none"
+            strokeWidth="3.5"
+          />
+          <circle
+            className="btt-ring-progress"
+            cx="26"
+            cy="26"
+            r={ringRadius}
+            fill="none"
+            strokeWidth="3.5"
+            strokeDasharray={ringCircumference}
+            strokeDashoffset={ringDashOffset}
+            strokeLinecap="round"
+          />
+        </svg>
+        <i className="fa-solid fa-arrow-up" aria-hidden="true"></i>
+      </MagneticButton>
+
+      {/* Accessible Project Quick-View Modal (<dialog>) */}
+      <ProjectModal
+        project={selectedProject}
+        onClose={() => setSelectedProject(null)}
+      />
+
+      {/* Live Region Toast Notification */}
+      <div className="toast-region" role="status" aria-live="polite" aria-atomic="true">
+        {toastMessage && (
+          <div className="toast-notification">
+            <i className="fa-solid fa-circle-check" aria-hidden="true"></i>
+            <span>{toastMessage}</span>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
